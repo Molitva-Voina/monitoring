@@ -1,0 +1,131 @@
+logging {
+  level  = "info"
+  format = "json"
+}
+
+discovery.docker "containers" {
+  host             = "unix:///var/run/docker.sock"
+  refresh_interval = "1s"
+}
+
+discovery.relabel "docker_logs" {
+  targets = discovery.docker.containers.targets
+
+  // Collect only containers that belong to the Molitva compose stacks.
+  rule {
+    source_labels = ["__meta_docker_container_label_logging_molitva_enabled"]
+    regex         = "true"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_log_stream"]
+    target_label  = "stream"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label  = "project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label  = "component"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    replacement   = "$1"
+    target_label  = "instance"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_image"]
+    target_label  = "image"
+  }
+}
+
+loki.source.docker "containers" {
+  host       = "unix:///var/run/docker.sock"
+  targets    = discovery.relabel.docker_logs.output
+  forward_to = [loki.process.docker.receiver]
+}
+
+loki.process "docker" {
+  stage.docker {}
+
+  // Redact secrets and personal data from the complete log line before JSON
+  // fields are extracted. Correlation IDs remain in the message, not labels.
+  stage.replace {
+    expression = "(?i)(authorization|cookie|set-cookie|smtp_password|smtp_username|password|secret|access_token|refresh_token)([\\\"'=:\\s]+)[^,\\s}\\\"]+"
+    replace    = "$1$2[REDACTED]"
+  }
+
+  stage.replace {
+    expression = "(?i)([a-z0-9.!#$%&'*+/=?^_`{|}~-]+)@([a-z0-9-]+(\\.[a-z0-9-]+)+)"
+    replace    = "[REDACTED_EMAIL]"
+  }
+
+  stage.replace {
+    expression = "eyJ[a-zA-Z0-9_-]+\\.eyJ[a-zA-Z0-9_-]+\\.[a-zA-Z0-9_-]+"
+    replace    = "[REDACTED_JWT]"
+  }
+
+  stage.replace {
+    expression = "(?i)(X-Amz-(Credential|Signature|Security-Token)=)[^&\\s\\\"]+"
+    replace    = "$1[REDACTED]"
+  }
+
+  stage.replace {
+    expression = "(?i)(recipient|variables|event_payload|message_body|html|text)([\\\"'=:\\s]+)(\\\"([^\\\"\\\\]|\\\\.)*\\\"|[^,}]+)"
+    replace    = "$1$2[REDACTED]"
+  }
+
+  // Parse common JSON/Pino fields without promoting high-cardinality request
+  // data, identifiers, paths or tokens to Loki labels.
+  stage.json {
+    expressions = {
+      level = "",
+      time  = "",
+      msg   = "",
+      event = "",
+      name  = "",
+      correlationId = "",
+    }
+  }
+
+  stage.structured_metadata {
+    values = {
+      level  = "",
+      event  = "",
+      logger = "name",
+      correlation_id = "correlationId",
+    }
+  }
+
+  stage.static_labels {
+    values = {
+      environment = sys.env("MOLITVA_ENVIRONMENT"),
+    }
+  }
+
+  forward_to = [loki.write.local.receiver]
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

@@ -1,0 +1,27 @@
+services:
+  prometheus:
+    environment:
+      MOLITVA_ENVIRONMENT: production
+
+  alloy:
+    environment:
+      MOLITVA_ENVIRONMENT: production
+
+  grafana:
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
+
+secrets:
+  application_metrics_token:
+    file: ${MOLITVA_METRICS_TOKEN_FILE:?set MOLITVA_METRICS_TOKEN_FILE}
+  rabbitmq_metrics_password:
+    file: ${RABBITMQ_METRICS_PASSWORD_FILE:?set RABBITMQ_METRICS_PASSWORD_FILE}
+  identity_minio_metrics_token:
+    file: ${IDENTITY_MINIO_METRICS_TOKEN_FILE:?set IDENTITY_MINIO_METRICS_TOKEN_FILE}
+  content_minio_metrics_token:
+    file: ${CONTENT_MINIO_METRICS_TOKEN_FILE:?set CONTENT_MINIO_METRICS_TOKEN_FILE}
+  community_minio_metrics_token:
+    file: ${COMMUNITY_MINIO_METRICS_TOKEN_FILE:?set COMMUNITY_MINIO_METRICS_TOKEN_FILE}
+  prayer_minio_metrics_token:
+    file: ${PRAYER_MINIO_METRICS_TOKEN_FILE:?set PRAYER_MINIO_METRICS_TOKEN_FILE}

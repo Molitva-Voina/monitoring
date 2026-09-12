@@ -1,0 +1,6 @@
+.env
+secrets/*
+tz_v*.md
+.idea
+.pnpm-store
+node_modules

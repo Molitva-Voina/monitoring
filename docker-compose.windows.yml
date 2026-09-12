@@ -1,0 +1,9 @@
+# Docker Desktop runs Linux containers inside its VM. This overlay removes the
+# Linux-only rslave propagation flag while retaining metrics for that VM host.
+services:
+  node-exporter:
+    volumes:
+      - type: bind
+        source: /
+        target: /host
+        read_only: true

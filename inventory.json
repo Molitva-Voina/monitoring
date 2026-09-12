@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "environment": "development",
+  "projects": {
+    "monitoring": { "requiredNow": ["alertmanager", "alloy", "blackbox-exporter", "cadvisor", "grafana", "loki", "node-exporter", "prometheus"], "requiredV8": [] },
+    "identity": { "requiredNow": ["identity", "identity-db", "identity-minio", "identity-minio-init", "identity-redis"], "requiredV8": [] },
+    "content": { "requiredNow": ["content", "content-clamav", "content-db", "content-minio", "content-minio-init"], "requiredV8": [] },
+    "community": { "requiredNow": ["community", "community-db"], "requiredV8": ["community-clamav", "community-minio", "community-minio-init"] },
+    "prayer": { "requiredNow": ["prayer", "prayer-db", "prayer-migrate", "prayer-worker"], "requiredV8": ["prayer-minio", "prayer-minio-init"] },
+    "notifications": { "requiredNow": [], "requiredV8": ["notifications", "notifications-db", "notifications-migrate", "notifications-worker"] },
+    "event-bus": { "requiredNow": [], "requiredV8": ["rabbitmq", "rabbitmq-bootstrap"] },
+    "nginx": { "requiredNow": [], "requiredV8": ["nginx", "certbot-init", "certbot-renew"] }
+  },
+  "scrapeTargets": [
+    { "job": "identity", "address": "identity:3000", "path": "/metrics", "service": "identity", "instance": "identity-api", "component": "api", "auth": "application-bearer" },
+    { "job": "content", "address": "content:3002", "path": "/internal/metrics", "service": "content", "instance": "content-api", "component": "api", "auth": "application-bearer" },
+    { "job": "community", "address": "community:3001", "path": "/metrics", "service": "community", "instance": "community-api", "component": "api", "auth": "application-bearer" },
+    { "job": "prayer", "address": "prayer:3003", "path": "/metrics", "service": "prayer", "instance": "prayer-api", "component": "api", "auth": "application-bearer" },
+    { "job": "notifications", "address": "notifications:3005", "path": "/metrics", "service": "notifications", "instance": "notifications-api", "component": "api", "auth": "application-bearer" },
+    { "job": "rabbitmq", "address": "rabbitmq:15692", "path": "/metrics", "service": "event-bus", "instance": "rabbitmq", "component": "broker", "auth": "monitoring-basic" },
+    { "job": "identity-minio", "address": "identity-minio:9000", "path": "/minio/v2/metrics/cluster", "service": "identity", "instance": "identity-minio", "component": "object-storage", "auth": "minio-bearer" },
+    { "job": "content-minio", "address": "content-minio:9000", "path": "/minio/v2/metrics/cluster", "service": "content", "instance": "content-minio", "component": "object-storage", "auth": "minio-bearer" },
+    { "job": "community-minio", "address": "community-minio:9000", "path": "/minio/v2/metrics/cluster", "service": "community", "instance": "community-minio", "component": "object-storage", "auth": "minio-bearer" },
+    { "job": "prayer-minio", "address": "prayer-minio:9000", "path": "/minio/v2/metrics/cluster", "service": "prayer", "instance": "prayer-minio", "component": "object-storage", "auth": "minio-bearer" }
+  ]
+}

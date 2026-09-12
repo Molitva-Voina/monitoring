@@ -1,0 +1,167 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    environment: __MOLITVA_ENVIRONMENT__
+    stack: molitva
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [prometheus:9090]
+        labels: { service: monitoring, environment: __MOLITVA_ENVIRONMENT__, instance: prometheus, component: metrics }
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+        labels: { service: monitoring, environment: __MOLITVA_ENVIRONMENT__, instance: loki, component: logs }
+  - job_name: alloy
+    static_configs:
+      - targets: [alloy:12345]
+        labels: { service: monitoring, environment: __MOLITVA_ENVIRONMENT__, instance: alloy, component: log-collector }
+  - job_name: alertmanager
+    static_configs:
+      - targets: [alertmanager:9093]
+        labels: { service: monitoring, environment: __MOLITVA_ENVIRONMENT__, instance: alertmanager, component: alerts }
+  - job_name: node-exporter
+    static_configs:
+      - targets: [node-exporter:9100]
+        labels: { service: monitoring, environment: __MOLITVA_ENVIRONMENT__, instance: docker-host, component: host-metrics }
+  - job_name: cadvisor
+    static_configs:
+      - targets: [cadvisor:8080]
+        labels: { service: monitoring, environment: __MOLITVA_ENVIRONMENT__, instance: docker-engine, component: container-metrics }
+  - job_name: blackbox-exporter
+    static_configs:
+      - targets: [blackbox-exporter:9115]
+        labels: { service: monitoring, environment: __MOLITVA_ENVIRONMENT__, instance: blackbox-exporter, component: synthetic-probes }
+
+  - job_name: identity
+    metrics_path: /metrics
+    scrape_timeout: 10s
+    authorization: &application_bearer
+      type: Bearer
+      credentials_file: /run/secrets/application_metrics_token
+    static_configs:
+      - targets: [identity:3000]
+        labels: { service: identity, environment: __MOLITVA_ENVIRONMENT__, instance: identity-api, component: api }
+  - job_name: content
+    metrics_path: /internal/metrics
+    scrape_timeout: 10s
+    authorization: *application_bearer
+    static_configs:
+      - targets: [content:3002]
+        labels: { service: content, environment: __MOLITVA_ENVIRONMENT__, instance: content-api, component: api }
+  - job_name: community
+    metrics_path: /metrics
+    scrape_timeout: 10s
+    authorization: *application_bearer
+    static_configs:
+      - targets: [community:3001]
+        labels: { service: community, environment: __MOLITVA_ENVIRONMENT__, instance: community-api, component: api }
+  - job_name: prayer
+    metrics_path: /metrics
+    scrape_timeout: 10s
+    authorization: *application_bearer
+    static_configs:
+      - targets: [prayer:3003]
+        labels: { service: prayer, environment: __MOLITVA_ENVIRONMENT__, instance: prayer-api, component: api }
+  - job_name: notifications
+    metrics_path: /metrics
+    scrape_timeout: 10s
+    authorization: *application_bearer
+    static_configs:
+      - targets: [notifications:3005]
+        labels: { service: notifications, environment: __MOLITVA_ENVIRONMENT__, instance: notifications-api, component: api }
+
+  - job_name: rabbitmq
+    metrics_path: /metrics
+    scrape_timeout: 10s
+    basic_auth:
+      username: monitoring
+      password_file: /run/secrets/rabbitmq_metrics_password
+    static_configs:
+      - targets: [rabbitmq:15692]
+        labels: { service: event-bus, environment: __MOLITVA_ENVIRONMENT__, instance: rabbitmq, component: broker }
+
+  - job_name: identity-minio
+    metrics_path: /minio/v2/metrics/cluster
+    scrape_timeout: 10s
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/identity_minio_metrics_token
+    static_configs:
+      - targets: [identity-minio:9000]
+        labels: { service: identity, environment: __MOLITVA_ENVIRONMENT__, instance: identity-minio, component: object-storage }
+  - job_name: content-minio
+    metrics_path: /minio/v2/metrics/cluster
+    scrape_timeout: 10s
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/content_minio_metrics_token
+    static_configs:
+      - targets: [content-minio:9000]
+        labels: { service: content, environment: __MOLITVA_ENVIRONMENT__, instance: content-minio, component: object-storage }
+  - job_name: community-minio
+    metrics_path: /minio/v2/metrics/cluster
+    scrape_timeout: 10s
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/community_minio_metrics_token
+    static_configs:
+      - targets: [community-minio:9000]
+        labels: { service: community, environment: __MOLITVA_ENVIRONMENT__, instance: community-minio, component: object-storage }
+  - job_name: prayer-minio
+    metrics_path: /minio/v2/metrics/cluster
+    scrape_timeout: 10s
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/prayer_minio_metrics_token
+    static_configs:
+      - targets: [prayer-minio:9000]
+        labels: { service: prayer, environment: __MOLITVA_ENVIRONMENT__, instance: prayer-minio, component: object-storage }
+
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets: [http://notifications:3005/health]
+        labels: { service: notifications, environment: __MOLITVA_ENVIRONMENT__, instance: notifications-health, component: api-health }
+      - targets: [http://notifications:3005/ready]
+        labels: { service: notifications, environment: __MOLITVA_ENVIRONMENT__, instance: notifications-ready, component: api-readiness }
+      - targets: [http://nginx/nginx-health]
+        labels: { service: nginx, environment: __MOLITVA_ENVIRONMENT__, instance: nginx-gateway, component: gateway-health }
+      - targets: [http://identity-minio:9000/minio/health/ready]
+        labels: { service: identity, environment: __MOLITVA_ENVIRONMENT__, instance: identity-minio-s3, component: object-storage-health }
+      - targets: [http://content-minio:9000/minio/health/ready]
+        labels: { service: content, environment: __MOLITVA_ENVIRONMENT__, instance: content-minio-s3, component: object-storage-health }
+      - targets: [http://community-minio:9000/minio/health/ready]
+        labels: { service: community, environment: __MOLITVA_ENVIRONMENT__, instance: community-minio-s3, component: object-storage-health }
+      - targets: [http://prayer-minio:9000/minio/health/ready]
+        labels: { service: prayer, environment: __MOLITVA_ENVIRONMENT__, instance: prayer-minio-s3, component: object-storage-health }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: blackbox-rabbitmq
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets: [rabbitmq:5672]
+        labels: { service: event-bus, environment: __MOLITVA_ENVIRONMENT__, instance: rabbitmq-amqp, component: broker-health }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

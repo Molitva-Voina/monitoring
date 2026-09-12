@@ -1,0 +1,350 @@
+groups:
+  - name: monitoring-health
+    rules:
+      - alert: MonitoringTargetDown
+        expr: up{job!~"identity|content|community|prayer|notifications|rabbitmq|identity-minio|content-minio|community-minio|prayer-minio|blackbox-http|blackbox-rabbitmq"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus target {{ $labels.job }} is unavailable"
+          description: "Target {{ $labels.instance }} has not been scraped for more than two minutes."
+          runbook: "monitoring/docs/runbooks.md#monitoringtargetdown"
+
+      - alert: HostHighCpuUsage
+        expr: 100 * (1 - avg without (cpu) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host CPU usage is above 90%
+          description: "CPU usage has remained high for ten minutes (current value: {{ $value | printf \"%.1f\" }}%)."
+          runbook: "monitoring/docs/runbooks.md#hosthighcpuusage"
+
+      - alert: HostHighMemoryUsage
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host memory usage is above 90%
+          description: "Memory usage has remained high for ten minutes (current value: {{ $value | printf \"%.1f\" }}%)."
+          runbook: "monitoring/docs/runbooks.md#hosthighmemoryusage"
+
+      - alert: HostLowDiskSpace
+        expr: 100 * node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs"} < 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Host filesystem has less than 10% free space
+          description: "Filesystem {{ $labels.mountpoint }} has only {{ $value | printf \"%.1f\" }}% free space."
+          runbook: "monitoring/docs/runbooks.md#hostlowdiskspace"
+
+  - name: application-health
+    rules:
+      - alert: IdentityTargetMissing
+        expr: absent(up{job="identity"})
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Identity target is missing from Prometheus
+          description: "Prometheus has not produced an up series for Identity for more than two minutes."
+          runbook: "monitoring/docs/runbooks.md#applicationtargetmissing"
+
+      - alert: ContentTargetMissing
+        expr: absent(up{job="content"})
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Content target is missing from Prometheus
+          description: "Prometheus has not produced an up series for Content for more than two minutes."
+          runbook: "monitoring/docs/runbooks.md#applicationtargetmissing"
+
+      - alert: CommunityTargetMissing
+        expr: absent(up{job="community"})
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Community target is missing from Prometheus
+          description: "Prometheus has not produced an up series for Community for more than two minutes."
+          runbook: "monitoring/docs/runbooks.md#applicationtargetmissing"
+
+      - alert: PrayerTargetMissing
+        expr: absent(up{job="prayer"})
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Prayer target is missing from Prometheus
+          description: "Prometheus has not produced an up series for Prayer for more than two minutes."
+          runbook: "monitoring/docs/runbooks.md#applicationtargetmissing"
+
+      - alert: ApplicationTargetDown
+        expr: up{job=~"identity|content|community|prayer|notifications"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Application target {{ $labels.job }} is unavailable"
+          description: "Prometheus has been unable to scrape {{ $labels.job }} for more than two minutes."
+          runbook: "monitoring/docs/runbooks.md#applicationtargetdown"
+
+      - alert: PrayerWorkerStale
+        expr: (time() - max(prayer_worker_last_success_timestamp_seconds) > 120) or absent(prayer_worker_last_success_timestamp_seconds)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Prayer worker success timestamp is stale or missing
+          description: "Prayer worker has not published a fresh successful-run timestamp for more than two minutes."
+          runbook: "monitoring/docs/runbooks.md#prayerworkerstale"
+
+      - alert: PrayerGuestAdmissionErrors
+        expr: rate(prayer_guest_admissions_total{result="error"}[5m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Prayer guest admission has persistent technical errors
+          description: "Technical guest admission errors have continued for ten minutes. Current rate: {{ $value | printf \"%.3f\" }}/s."
+          runbook: "monitoring/docs/runbooks.md#prayerguestadmissionerrors"
+
+      - alert: PrayerGuestCleanupLag
+        expr: prayer_guest_cleanup_lag_seconds > 120
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Prayer guest cleanup worker is behind
+          description: "Guest cleanup lag has exceeded the 120 second safe interval for five minutes (current value: {{ $value | printf \"%.0f\" }}s)."
+          runbook: "monitoring/docs/runbooks.md#prayerguestcleanuplag"
+
+      - alert: PrayerGuestCapacityInvariantViolation
+        expr: prayer_guest_session_connections_max > on(job, instance) prayer_guest_capacity_limit
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Prayer guest capacity invariant is violated
+          description: "Prayer reports that the maximum guests in a LIVE session exceeds its configured capacity. Current maximum: {{ $value | printf \"%.0f\" }}."
+          runbook: "monitoring/docs/runbooks.md#prayerguestcapacityinvariantviolation"
+
+      - alert: PrayerGuestCapacityPressure
+        expr: rate(prayer_guest_capacity_rejections_total[5m]) > 0
+        for: 10m
+        labels:
+          severity: info
+        annotations:
+          summary: Prayer LIVE sessions are under sustained guest capacity pressure
+          description: "Capacity rejections have continued for ten minutes. This is a business-capacity signal, not by itself a service failure. Current rate: {{ $value | printf \"%.3f\" }}/s."
+          runbook: "monitoring/docs/runbooks.md#prayerguestcapacitypressure"
+
+  - name: gateway
+    rules:
+      - alert: NginxGatewayDown
+        expr: probe_success{job="blackbox-http", instance="nginx-gateway"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: Nginx gateway is unavailable
+          description: "The internal Nginx health endpoint has been unavailable for two minutes."
+          runbook: "monitoring/docs/runbooks.md#nginxgatewaydown"
+
+  - name: notifications
+    rules:
+      - alert: NotificationsApiDown
+        expr: up{job="notifications"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: Notifications API is unavailable
+          description: "Notifications metrics endpoint has been unavailable for two minutes."
+          runbook: "monitoring/docs/runbooks.md#notificationsapidown"
+
+      - alert: NotificationsWorkerDown
+        expr: probe_success{job="blackbox-http", instance="notifications-ready"} == 0 and on(service) up{job="notifications"} == 1
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: Notifications worker is unavailable
+          description: "Notifications reports its delivery worker as unavailable."
+          runbook: "monitoring/docs/runbooks.md#notificationsworkerdown"
+
+      - alert: NotificationsPendingTooOld
+        expr: notifications_oldest_pending_age_seconds > 900
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Notifications pending delivery age is above 15 minutes
+          description: "Oldest pending delivery age is {{ $value | printf \"%.0f\" }} seconds."
+          runbook: "monitoring/docs/runbooks.md#notificationspendingtooold"
+
+      - alert: NotificationsDeadGrowing
+        expr: increase(notifications_delivery_outcomes_total{status="dead"}[10m]) > 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: Notifications dead deliveries are growing
+          description: "At least one delivery entered dead state in the last ten minutes."
+          runbook: "monitoring/docs/runbooks.md#notificationsdeadgrowing"
+
+      - alert: NotificationsSmtpErrorsSustained
+        expr: sum(rate(notifications_smtp_errors_total[10m])) > 0.05
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Notifications has sustained SMTP errors
+          description: "Safe-classified SMTP error rate exceeds 0.05/s for fifteen minutes."
+          runbook: "monitoring/docs/runbooks.md#notificationssmtperrorssustained"
+
+      - alert: NotificationsContentRendererDown
+        expr: sum(rate(notifications_render_errors_total[5m])) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Content notification renderer is unavailable
+          description: "Notifications cannot render delivery templates through Content."
+          runbook: "monitoring/docs/runbooks.md#notificationscontentrendererdown"
+
+      - alert: NotificationsQueueTooLarge
+        expr: notifications_queue_size > 10000
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Notifications pending queue exceeds its safe volume
+          description: "Pending queue contains {{ $value | printf \"%.0f\" }} deliveries."
+          runbook: "monitoring/docs/runbooks.md#notificationsqueuetoolarge"
+
+  - name: rabbitmq
+    rules:
+      - alert: RabbitMqDown
+        expr: up{job="rabbitmq"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: RabbitMQ metrics endpoint is unavailable
+          description: "The RabbitMQ node cannot be scraped with the monitoring-only credential."
+          runbook: "monitoring/docs/runbooks.md#rabbitmqdown"
+
+      - alert: RabbitMqQueueWithoutConsumers
+        expr: rabbitmq_queue_consumers{queue!~".*(retry|dlq).*"} == 0 and on(instance, vhost, queue) rabbitmq_queue_messages_ready > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "RabbitMQ queue {{ $labels.queue }} has no consumers"
+          description: "A working queue has ready messages but no active consumer."
+          runbook: "monitoring/docs/runbooks.md#rabbitmqqueuewithoutconsumers"
+
+      - alert: RabbitMqDlqGrowing
+        expr: sum by (instance, vhost, queue) (rabbitmq_queue_messages{queue=~".*dlq.*"}) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "RabbitMQ DLQ {{ $labels.queue }} is not empty"
+          description: "DLQ depth is {{ $value | printf \"%.0f\" }} messages."
+          runbook: "monitoring/docs/runbooks.md#rabbitmqdlqgrowing"
+
+      - alert: RabbitMqMessageTooOld
+        expr: molitva_rabbitmq_queue_oldest_message_age_seconds{queue_kind=~"ready|retry"} > 900
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "RabbitMQ {{ $labels.queue }} contains an old message"
+          description: "Oldest ready/retry message age exceeds 15 minutes."
+          runbook: "monitoring/docs/runbooks.md#rabbitmqmessagetooold"
+
+      - alert: RabbitMqResourceAlarm
+        expr: rabbitmq_alarms{resource=~"memory|disk"} > 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "RabbitMQ {{ $labels.resource }} alarm is active"
+          description: "RabbitMQ has kept a resource alarm active for two minutes."
+          runbook: "monitoring/docs/runbooks.md#rabbitmqresourcealarm"
+
+      - alert: RabbitMqBlockedConnection
+        expr: rabbitmq_connections{state="blocked"} > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: RabbitMQ has blocked connections
+          description: "At least one connection has remained blocked for five minutes."
+          runbook: "monitoring/docs/runbooks.md#rabbitmqblockedconnection"
+
+      - alert: RabbitMqRedeliverySpike
+        expr: sum(rate(rabbitmq_global_messages_redelivered_total[5m])) > 5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: RabbitMQ redelivery rate is elevated
+          description: "Redelivery rate has exceeded 5 messages/s for ten minutes."
+          runbook: "monitoring/docs/runbooks.md#rabbitmqredeliveryspike"
+
+      - alert: RabbitMqConfirmFailures
+        expr: sum(rate(molitva_rabbitmq_publisher_confirm_failures_total[5m])) > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: RabbitMQ publisher confirms are failing
+          description: "Application publisher confirm failures have continued for five minutes."
+          runbook: "monitoring/docs/runbooks.md#rabbitmqconfirmfailures"
+
+  - name: object-storage
+    rules:
+      - alert: MinioInstanceDown
+        expr: probe_success{job="blackbox-http", component="object-storage-health"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "MinIO instance {{ $labels.instance }} is unavailable"
+          description: "The non-destructive S3 readiness probe has failed for two minutes."
+          runbook: "monitoring/docs/runbooks.md#minioinstancedown"
+
+      - alert: MinioLowFreeSpace
+        expr: 100 * minio_cluster_capacity_usable_free_bytes / minio_cluster_capacity_usable_total_bytes < 15
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "MinIO {{ $labels.instance }} has less than 15% free space"
+          description: "Usable free capacity is {{ $value | printf \"%.1f\" }}%."
+          runbook: "monitoring/docs/runbooks.md#miniolowfreespace"
+
+      - alert: MinioServerErrorsHigh
+        expr: sum by (service, instance) (rate(minio_s3_requests_5xx_errors_total[5m])) / clamp_min(sum by (service, instance) (rate(minio_s3_requests_total[5m])), 0.001) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "MinIO {{ $labels.instance }} has a high 5xx ratio"
+          description: "5xx responses exceed 5% of S3 requests for ten minutes."
+          runbook: "monitoring/docs/runbooks.md#minioservererrorshigh"
+
+      - alert: StorageDeletionOrOrphanBacklog
+        expr: max by (service, instance, __name__) ({__name__=~"(identity|content|community|prayer)_.*(deletion|delete|orphan)_backlog(_size)?"}) > 100
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Storage cleanup backlog is high for {{ $labels.service }}"
+          description: "{{ $labels.__name__ }} is above 100 for fifteen minutes."
+          runbook: "monitoring/docs/runbooks.md#storagedeletionororphanbacklog"
+
+      - alert: StorageScanWorkerDown
+        expr: min by (service, instance) ({__name__=~"(content|community)_.*(scan|scanner)_worker_up"}) == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Malware scan worker is unavailable for {{ $labels.service }}"
+          description: "The storage owner reports its scan worker as stopped."
+          runbook: "monitoring/docs/runbooks.md#storagescanworkerdown"
+
+      - alert: StorageLifecycleStale
+        expr: time() - max by (service, instance) ({__name__=~"(identity|content|community|prayer)_.*(cleanup|lifecycle)_last_success_timestamp_seconds"}) > 86400
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Storage lifecycle is stale for {{ $labels.service }}"
+          description: "No successful cleanup/lifecycle run has been recorded for more than 24 hours."
+          runbook: "monitoring/docs/runbooks.md#storagelifecyclestale"

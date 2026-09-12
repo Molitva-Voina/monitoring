@@ -1,0 +1,92 @@
+{
+  "annotations": { "list": [] },
+  "editable": false,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "min": 0, "max": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] } }, "overrides": [] },
+      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 0 }, "id": 1,
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }, "textMode": "name" },
+      "targets": [
+        { "expr": "up{job=\"notifications\"}", "legendFormat": "api scrape", "refId": "A" },
+        { "expr": "probe_success{job=\"blackbox-http\",instance=~\"notifications-health|notifications-ready\"}", "legendFormat": "{{instance}}", "refId": "B" },
+        { "expr": "notifications_smtp_available", "legendFormat": "smtp last operation", "refId": "C" }
+      ],
+      "title": "API, worker, PostgreSQL, Content renderer and SMTP availability", "type": "stat"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 12, "showPoints": "never" }, "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 4 }, "id": 2,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [{ "expr": "sum(rate(notifications_deliveries_accepted_total[5m]))", "legendFormat": "accepted", "refId": "A" }, { "expr": "sum by (status) (rate(notifications_delivery_outcomes_total{status=~\"delivered|retrying|dead\"}[5m]))", "legendFormat": "{{status}}", "refId": "B" }],
+      "title": "Accepted / delivered / retrying / dead rate", "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "min": 0 }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 4 }, "id": 3,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "notifications_queue_size", "legendFormat": "pending/active", "refId": "A" },
+        { "expr": "notifications_oldest_pending_age_seconds", "legendFormat": "oldest pending age (s)", "refId": "B" }
+      ],
+      "title": "Pending queue and oldest delivery age", "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 8, "showPoints": "never" }, "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 11 }, "id": 4,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum by (le) (rate(notifications_delivery_duration_seconds_bucket[5m])))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(notifications_delivery_duration_seconds_bucket[5m])))", "legendFormat": "p95", "refId": "B" },
+        { "expr": "histogram_quantile(0.99, sum by (le) (rate(notifications_delivery_duration_seconds_bucket[5m])))", "legendFormat": "p99", "refId": "C" }
+      ],
+      "title": "Accepted-to-delivered duration", "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 8, "showPoints": "never" }, "unit": "s" }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 11 }, "id": 5,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum by (le) (rate(notifications_smtp_latency_seconds_bucket[5m])))", "legendFormat": "SMTP p95", "refId": "A" }],
+      "title": "SMTP latency", "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 20, "showPoints": "never" }, "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 18 }, "id": 6,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [{ "expr": "sum by (error_class) (rate(notifications_smtp_errors_total[5m]))", "legendFormat": "{{error_class}}", "refId": "A" }],
+      "title": "SMTP errors by safe class", "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 20, "showPoints": "never" }, "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 18 }, "id": 7,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [{ "expr": "sum by (error_class) (rate(notifications_render_errors_total[5m]))", "legendFormat": "{{error_class}}", "refId": "A" }],
+      "title": "Template render failures", "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "custom": { "drawStyle": "bars", "fillOpacity": 20, "showPoints": "never" }, "unit": "ops" }, "overrides": [] },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 25 }, "id": 8,
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } },
+      "targets": [{ "expr": "increase(notifications_recovered_stale_deliveries_total[15m])", "legendFormat": "recovered stale processing", "refId": "A" }],
+      "title": "Stuck and recovered processing jobs", "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 25 }, "id": 9,
+      "options": { "dedupStrategy": "none", "enableLogDetails": true, "prettifyLogMessage": false, "showCommonLabels": false, "showLabels": false, "showTime": true, "sortOrder": "Descending", "wrapLogMessage": true },
+      "targets": [{ "expr": "{project=\"molitva-notifications\"}", "refId": "A" }],
+      "title": "Notifications logs (redacted; correlation ID remains searchable)", "type": "logs"
+    }
+  ],
+  "refresh": "15s", "schemaVersion": 41, "tags": ["molitva", "notifications"],
+  "templating": { "list": [] }, "time": { "from": "now-6h", "to": "now" }, "timezone": "browser",
+  "title": "Molitva / Notifications", "uid": "molitva-notifications", "version": 1
+}

@@ -1,0 +1,245 @@
+name: molitva-monitoring
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  labels:
+    logging.molitva.enabled: "true"
+  logging:
+    driver: json-file
+    options:
+      max-size: "${DOCKER_LOG_MAX_SIZE:-10m}"
+      max-file: "${DOCKER_LOG_MAX_FILE:-5}"
+  networks:
+    - molitva
+
+services:
+  loki:
+    <<: *service-defaults
+    image: grafana/loki:${LOKI_VERSION:-3.7.5}
+    command: -config.file=/etc/loki/config.yaml
+    ports:
+      - "127.0.0.1:3100:3100"
+    volumes:
+      - ./loki/config.yaml:/etc/loki/config.yaml:ro
+      - loki_data:/loki
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # The exact Loki image is distroless, so it has no shell/HTTP client.
+      # Runtime readiness is additionally checked through /ready by smoke.ps1.
+      test: ["CMD", "/usr/bin/loki", "-version"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  prometheus:
+    <<: *service-defaults
+    image: prom/prometheus:${PROMETHEUS_VERSION:-v3.13.2}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        case "$${MOLITVA_ENVIRONMENT}" in
+          ''|*[!a-zA-Z0-9._-]*) echo "MOLITVA_ENVIRONMENT contains unsupported characters" >&2; exit 1 ;;
+        esac
+        sed "s/__MOLITVA_ENVIRONMENT__/$${MOLITVA_ENVIRONMENT}/g" /etc/prometheus/prometheus.yml.tmpl > /tmp/prometheus.yml
+        exec /bin/prometheus \
+          --config.file=/tmp/prometheus.yml \
+          --storage.tsdb.path=/prometheus \
+          --storage.tsdb.retention.time=15d \
+          --web.enable-lifecycle
+    environment:
+      MOLITVA_ENVIRONMENT: ${MOLITVA_ENVIRONMENT:-development}
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml.tmpl:ro
+      - ./prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    secrets:
+      - source: application_metrics_token
+        target: application_metrics_token
+        mode: "0444"
+      - source: rabbitmq_metrics_password
+        target: rabbitmq_metrics_password
+        mode: "0444"
+      - source: identity_minio_metrics_token
+        target: identity_minio_metrics_token
+        mode: "0444"
+      - source: content_minio_metrics_token
+        target: content_minio_metrics_token
+        mode: "0444"
+      - source: community_minio_metrics_token
+        target: community_minio_metrics_token
+        mode: "0444"
+      - source: prayer_minio_metrics_token
+        target: prayer_minio_metrics_token
+        mode: "0444"
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/bin/wget", "--spider", "-q", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  alloy:
+    <<: *service-defaults
+    image: grafana/alloy:${ALLOY_VERSION:-v1.18.0}
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    depends_on:
+      loki:
+        condition: service_healthy
+    environment:
+      MOLITVA_ENVIRONMENT: ${MOLITVA_ENVIRONMENT:-development}
+    ports:
+      - "127.0.0.1:12345:12345"
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy_data:/var/lib/alloy/data
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/bin/alloy", "validate", "/etc/alloy/config.alloy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  grafana:
+    <<: *service-defaults
+    image: grafana/grafana:${GRAFANA_VERSION:-13.2.0}
+    depends_on:
+      loki:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/provisioning/dashboards/molitva-system.json
+    ports:
+      - "127.0.0.1:3004:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/usr/bin/wget", "--spider", "-q", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  alertmanager:
+    <<: *service-defaults
+    image: prom/alertmanager:${ALERTMANAGER_VERSION:-v0.33.1}
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/bin/wget", "--spider", "-q", "http://127.0.0.1:9093/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  node-exporter:
+    <<: *service-defaults
+    image: prom/node-exporter:${NODE_EXPORTER_VERSION:-v1.12.1}
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($|/)
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/bin/wget", "--spider", "-q", "http://127.0.0.1:9100/metrics"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  cadvisor:
+    <<: *service-defaults
+    image: ghcr.io/google/cadvisor:${CADVISOR_VERSION:-v0.60.4}
+    privileged: true
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+    healthcheck:
+      test: ["CMD", "/usr/bin/wget", "--spider", "-q", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  blackbox-exporter:
+    <<: *service-defaults
+    image: prom/blackbox-exporter:${BLACKBOX_EXPORTER_VERSION:-v0.27.0}
+    command:
+      - --config.file=/etc/blackbox_exporter/config.yml
+    ports:
+      - "127.0.0.1:9115:9115"
+    volumes:
+      - ./blackbox/config.yml:/etc/blackbox_exporter/config.yml:ro
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/bin/blackbox_exporter", "--version"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+networks:
+  molitva:
+    external: true
+    name: "${MOLITVA_NETWORK_NAME:-molitva-backend}"
+
+volumes:
+  loki_data:
+  prometheus_data:
+  alloy_data:
+  grafana_data:
+  alertmanager_data:
+
+secrets:
+  application_metrics_token:
+    file: "${MOLITVA_METRICS_TOKEN_FILE:-./secrets/application_metrics_token}"
+  rabbitmq_metrics_password:
+    file: "${RABBITMQ_METRICS_PASSWORD_FILE:-./secrets/rabbitmq_metrics_password}"
+  identity_minio_metrics_token:
+    file: "${IDENTITY_MINIO_METRICS_TOKEN_FILE:-./secrets/identity_minio_metrics_token}"
+  content_minio_metrics_token:
+    file: "${CONTENT_MINIO_METRICS_TOKEN_FILE:-./secrets/content_minio_metrics_token}"
+  community_minio_metrics_token:
+    file: "${COMMUNITY_MINIO_METRICS_TOKEN_FILE:-./secrets/community_minio_metrics_token}"
+  prayer_minio_metrics_token:
+    file: "${PRAYER_MINIO_METRICS_TOKEN_FILE:-./secrets/prayer_minio_metrics_token}"
