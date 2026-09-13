@@ -1,16 +1,28 @@
 services:
+  loki:
+    ports: !reset []
+
   prometheus:
+    ports: !reset []
     environment:
       MOLITVA_ENVIRONMENT: production
 
   alloy:
+    ports: !reset []
     environment:
       MOLITVA_ENVIRONMENT: production
 
   grafana:
+    ports: !reset []
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set GRAFANA_ADMIN_USER}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD}
+
+  alertmanager:
+    ports: !reset []
+
+  blackbox-exporter:
+    ports: !reset []
 
 secrets:
   application_metrics_token:
