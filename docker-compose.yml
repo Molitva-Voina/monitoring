@@ -173,7 +173,7 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "/bin/wget", "--spider", "-q", "http://127.0.0.1:9100/metrics"]
+      test: ["CMD-SHELL", "/bin/wget -qO- http://127.0.0.1:9100/metrics >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 10
